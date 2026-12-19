@@ -415,7 +415,9 @@ export function openDialog(spec, context, app, extra = {}) {
           // A service-backed select asked for a value its options don't
           // hold yet (a default, a compute, a fill from another select's
           // pick, while both lists are still loading) keeps the ask and
-          // honours it when the options arrive.
+          // honours it when the options arrive. The latest ask wins, a
+          // blank one (a `fillBlanks` pick) included.
+          delete wanted[key];
           if (want !== "" && next !== want && field.optionsFrom && !Array.isArray(optionRows[key])) {
             wanted[key] = want;
             next = want;
@@ -1197,9 +1199,11 @@ export function openDialog(spec, context, app, extra = {}) {
     // `fill = { field: column }` on a service-backed select copies the
     // picked row's columns into other fields — a Template dropdown filling
     // an order form. A blank column is skipped, so a template can leave a
-    // field to the user; a filled field counts as edited, so its compute
-    // yields to the pick, and a later pick overrides a typed value. Returns
-    // the fields it moved.
+    // field to the user — unless the select sets `fillBlanks`, for a pick
+    // that is the whole of what it names (a market order's blank price must
+    // not keep the last limit price). A filled field counts as edited, so its
+    // compute yields to the pick, and a later pick overrides a typed value.
+    // Returns the fields it moved.
     function applyFill(field) {
       if (!field.fill || field.type !== "select") return [];
       const rows = optionRows[keyOf(field)];
@@ -1210,7 +1214,7 @@ export function openDialog(spec, context, app, extra = {}) {
       const filled = [];
       for (const [target, column] of Object.entries(field.fill)) {
         const v = picked[column];
-        if (v == null || v === "") continue;
+        if ((v == null || v === "") && !field.fillBlanks) continue;
         const tf = allFields.find((f) => f.name === target && f.type !== "readonly");
         if (!tf) continue;
         dirty.add(keyOf(tf));

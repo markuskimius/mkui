@@ -1028,6 +1028,68 @@ test("a select with fill copies the picked row into named fields, skipping blank
   assert.deepEqual([data.symbol, String(data.qty), data.note], ["AAPL", "500", "tiny"]);
 });
 
+test("fillBlanks: a blank column clears its field, so a pick is the whole of what it names", async () => {
+  const client = { request: async () => [
+    { id: 1, name: "Limit", ord_type: "2", price: "101.5", note: "keep" },
+    { id: 2, name: "Market", ord_type: "1", price: "", note: null },
+  ] };
+  const d = openForm({ fields: [
+    { name: "_template", type: "select", optionsFrom: { service: "templates", params: {}, value: "id", label: "name" },
+      fill: { ord_type: "ord_type", price: "price", note: "note" }, fillBlanks: true },
+    { name: "ord_type", type: "select", options: [{ value: "1", label: "Market" }, { value: "2", label: "Limit" }] },
+    { name: "price", type: "number" },
+    { name: "note", compute: "'auto'" },
+  ] }, {}, { client });
+  await Promise.resolve();
+  d.pick("_template", "1");
+  assert.equal(d.f("price").input.value, "101.5");
+  d.pick("_template", "2");
+  assert.equal(d.f("ord_type").input.value, "1");
+  assert.equal(d.f("price").input.value, "", "the blank price clears the last template's");
+  assert.equal(d.f("note").input.value, "", "a null column clears too, and the compute yields to it");
+  d.type("price", "7");
+  d.pick("_template", "");
+  assert.equal(d.f("price").input.value, "7", "clearing the pick still moves nothing");
+  const data = await d.submit();
+  assert.deepEqual([data.ord_type, data.note], ["1", ""]);
+});
+
+test("fillBlanks: a select with no blank option goes to its first one; without the flag it stays", async () => {
+  for (const [fillBlanks, want] of [[true, "B"], [undefined, "S"], [false, "S"]]) {
+    const client = { request: async () => [{ id: 1, name: "Sell", side: "S" }, { id: 2, name: "Any", side: "" }] };
+    const d = openForm({ fields: [
+      { name: "_template", type: "select", optionsFrom: { service: "templates", params: {}, value: "id", label: "name" },
+        fill: { side: "side" }, fillBlanks },
+      { name: "side", type: "select", options: ["B", "S"] },
+    ] }, {}, { client });
+    await Promise.resolve();
+    d.pick("_template", "1");
+    d.pick("_template", "2");
+    assert.equal((await d.submit()).side, want);
+  }
+});
+
+test("fillBlanks: a blank pick withdraws a value still waiting for its select's options", async () => {
+  let release;
+  const accounts = new Promise((r) => { release = r; });
+  const client = { request: async (svc) => svc === "accounts" ? accounts : [
+    { id: 1, name: "Mine", account: "A1" },
+    { id: 2, name: "Any", account: "" },
+  ] };
+  const d = openForm({ fields: [
+    { name: "_template", type: "select", optionsFrom: { service: "templates", params: {}, value: "id", label: "name" },
+      fill: { account: "account" }, fillBlanks: true },
+    { name: "account", type: "select", optionsFrom: { service: "accounts", params: {}, value: "id", label: "id" } },
+  ] }, {}, { client });
+  await Promise.resolve();
+  d.pick("_template", "1");
+  d.pick("_template", "2");
+  release([{ id: "A1" }, { id: "A2" }]);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(d.f("account").input.value, "", "the first template's account does not come back");
+  assert.equal((await d.submit()).account, "");
+});
+
 test("a fill re-fetches the options that depend on a filled field", async () => {
   const requests = [];
   const client = { request: async (svc, params) => {
